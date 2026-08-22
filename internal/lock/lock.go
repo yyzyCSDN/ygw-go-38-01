@@ -116,15 +116,13 @@ func (m *Manager) AcquireWithLease(ctx context.Context, key string) (func(), err
 	}, nil
 }
 
-// RunWithLock runs fn while holding the key and always releases afterwards.
+// RunWithLock runs fn while holding the key and always releases afterwards,
+// including when fn returns an error such as an origin timeout.
 func (m *Manager) RunWithLock(ctx context.Context, key string, fn func() error) error {
 	release, err := m.AcquireWithLease(ctx, key)
 	if err != nil {
 		return err
 	}
-	if err := fn(); err != nil {
-		return err
-	}
-	release()
-	return nil
+	defer release()
+	return fn()
 }
