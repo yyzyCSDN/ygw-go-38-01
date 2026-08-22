@@ -40,12 +40,38 @@ func (r *Refresher) Policy() Policy {
 }
 
 // Refresh fetches a stale key and updates the stored entry. Concurrent calls
-// for the same key share one origin fetch through the inflight map.
+// for the same key share one origin fetch through the inflight map: the first
+// caller performs the fetch and writes the result back, while later callers
+// wait on the shared fetch and reuse its outcome instead of hitting the origin
+// again.
 func (r *Refresher) Refresh(ctx context.Context, key string) error {
-	result, err := r.client.Fetch(ctx, &model.CacheKey{Canonical: key})
-	if err != nil {
-		return err
+	r.mu.Lock()
+	if sf, ok := r.inflight[key]; ok {
+		r.mu.Unlock()
+		// A fetch is already in flight for this key: wait for its result
+		// unless the caller's own context gives up first.
+		select {
+		case <-sf.done:
+			return sf.err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	r.store.Refresh(key, result.MaxAge, result.ETag)
-	return nil
+	sf := &sharedFetch{done: make(chan struct{})}
+	r.inflight[key] = sf
+	r.mu.Unlock()
+
+	// This caller owns the fetch. Write the refreshed entry back once so
+	// concurrent waiters never race each other to overwrite it.
+	result, err := r.client.Fetch(ctx, &model.CacheKey{Canonical: key})
+	if err == nil {
+		r.store.Refresh(key, result.MaxAge, result.ETag)
+	}
+	sf.err = err
+	close(sf.done)
+
+	r.mu.Lock()
+	delete(r.inflight, key)
+	r.mu.Unlock()
+	return err
 }
