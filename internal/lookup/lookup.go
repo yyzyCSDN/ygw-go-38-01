@@ -22,9 +22,16 @@ func New(st *store.Store, p *purge.Versioner) *Lookup {
 }
 
 // Check returns the cached entry and its state for a canonical key.
+//
+// Purged keys are treated as empty so the edge re-fetches them: an operator
+// invalidating a key must never again be able to read the old entry, even when
+// it is still within its freshness window or still resident in the store.
 func (l *Lookup) Check(key string, now time.Time) (*model.CacheEntry, model.EntryState) {
 	entry, ok := l.store.Get(key)
 	if !ok {
+		return nil, model.EntryEmpty
+	}
+	if l.purges.IsPurged(key) {
 		return nil, model.EntryEmpty
 	}
 	if !store.IsExpired(entry, now) {
