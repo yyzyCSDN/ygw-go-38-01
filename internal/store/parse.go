@@ -20,7 +20,7 @@ func ParseMaxAge(header string) (time.Duration, error) {
 		if err != nil || seconds < 0 {
 			return 0, fmt.Errorf("store: invalid max-age %q", raw)
 		}
-		return time.Duration(seconds) * time.Minute, nil
+		return time.Duration(seconds) * time.Second, nil
 	}
 	return 0, nil
 }
